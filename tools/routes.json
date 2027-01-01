@@ -1,0 +1,184 @@
+{
+  "metadata": {
+    "version": "0.1.0",
+    "description": "Verified HyperMesh Tcl command routes — sequences of commands for common modeling tasks",
+    "routes": 15
+  },
+  "routes": [
+    {
+      "id": "create_shell_plate",
+      "name": "Create Shell Plate",
+      "description": "Create a rectangular shell plate with material and property",
+      "keywords": ["shell plate", "壳板", "create plate", "shell element", "quad4"],
+      "commands": [
+        "*createmark comps 1 \"create\" \"name\" \"plate_comp\"",
+        "*propertycreate 1 \"plate_prop\" \"PSHELL\" 0.003 1",
+        "*materialcreate 1 \"plate_mat\" \"MAT1\" 2.1e9 0.3 7800",
+        "*collectorcreate 1 \"plate_collector\" \"property\" \"plate_prop\"",
+        "*compcreate 1 \"plate_comp\" \"plate_collector\""
+      ],
+      "notes": "Adjust thickness (0.003), material properties, and dimensions as needed. Use *solidcreate for geometry if needed."
+    },
+    {
+      "id": "create_solid_block",
+      "name": "Create Solid Block",
+      "description": "Create a solid block using *solidblock",
+      "keywords": ["solid block", "实体块", "solidblock", "create solid", "hex mesh"],
+      "commands": [
+        "*createmark comps 1 \"create\" \"name\" \"solid_comp\"",
+        "*solidblock 0 0 0 100 0 0 0 50 0 0 0 30",
+        "*propertycreate 1 \"solid_prop\" \"PSOLID\" 1",
+        "*materialcreate 1 \"solid_mat\" \"MAT1\" 2.1e9 0.3 7800"
+      ],
+      "notes": "*solidblock takes 12 args: x0 y0 z0 Lx 0 0 0 Ly 0 0 0 Lz. Current component must exist."
+    },
+    {
+      "id": "create_beam_line",
+      "name": "Create Beam Line",
+      "description": "Create a beam element along a line with material and section",
+      "keywords": ["beam", "梁", "create beam", "line element", "bar2"],
+      "commands": [
+        "*createmark comps 1 \"create\" \"name\" \"beam_comp\"",
+        "*propertycreate 1 \"beam_prop\" \"PBEAM\" 0 0 0 0 0 0 0",
+        "*materialcreate 1 \"beam_mat\" \"MAT1\" 2.1e9 0.3 7800",
+        "*nodescreate 2 {0 0 0} {100 0 0}",
+        "*createmark nodes 1 \"by coord\" 0 0 0 100 0 0",
+        "*elemmarkcreate 1 \"line\" \"beam_prop\" 1"
+      ],
+      "notes": "Adjust node coordinates and beam section properties as needed."
+    },
+    {
+      "id": "create_mass_element",
+      "name": "Create Mass Element",
+      "description": "Create a lumped mass element at a point",
+      "keywords": ["mass", "质量单元", "lumped mass", "create mass"],
+      "commands": [
+        "*createmark comps 1 \"create\" \"name\" \"mass_comp\"",
+        "*propertycreate 1 \"mass_prop\" \"PMASS\" 1",
+        "*materialcreate 1 \"mass_mat\" \"MAT1\" 2.1e9 0.3 7800",
+        "*nodescreate 1 {50 50 50}",
+        "*createmark nodes 1 \"by coord\" 50 50 50",
+        "*elemmarkcreate 1 \"mass\" \"mass_prop\" 1"
+      ],
+      "notes": "Adjust mass value in PMASS property."
+    },
+    {
+      "id": "apply_constraint",
+      "name": "Apply Constraint (SPC)",
+      "description": "Apply a single-point constraint to selected nodes",
+      "keywords": ["constraint", "约束", "spc", "apply constraint", "fix"],
+      "commands": [
+        "*createmark nodes 1 \"by coord\" 0 0 0 100 0 0 0 50 0 0 0 50",
+        "*spccreate 1 \"fixed_nodes\" \"spc\" 1 123456"
+      ],
+      "notes": "123456 means all 6 DOF constrained. Adjust node selection and DOF as needed."
+    },
+    {
+      "id": "apply_force",
+      "name": "Apply Force Load",
+      "description": "Apply a force load to selected nodes",
+      "keywords": ["force", "载荷", "load", "apply force", "apply load"],
+      "commands": [
+        "*createmark nodes 1 \"by coord\" 50 50 50",
+        "*loadcreate 1 \"force_load\" \"force\" 1 0 0 -1000 0 0"
+      ],
+      "notes": "Format: loadtype mark entity_type magnitude x y z. Adjust magnitude and direction."
+    },
+    {
+      "id": "create_material",
+      "name": "Create Material",
+      "description": "Create a MAT1 material with given properties",
+      "keywords": ["material", "材料", "create material", "mat1", "youngs modulus"],
+      "commands": [
+        "*materialcreate 1 \"steel_mat\" \"MAT1\" 2.1e9 0.3 7800"
+      ],
+      "notes": "Args: collector_id name type E nu rho. Adjust values for different materials."
+    },
+    {
+      "id": "create_property_shell",
+      "name": "Create Shell Property",
+      "description": "Create a PSHELL property for shell elements",
+      "keywords": ["property", "属性", "pshell", "shell property", "thickness"],
+      "commands": [
+        "*propertycreate 1 \"shell_prop\" \"PSHELL\" 0.003 1"
+      ],
+      "notes": "Args: collector_id name type thickness pid. Adjust thickness."
+    },
+    {
+      "id": "create_property_solid",
+      "name": "Create Solid Property",
+      "description": "Create a PSOLID property for solid elements",
+      "keywords": ["property", "属性", "psolid", "solid property"],
+      "commands": [
+        "*propertycreate 1 \"solid_prop\" \"PSOLID\" 1"
+      ],
+      "notes": "Args: collector_id name type pid."
+    },
+    {
+      "id": "delete_mark",
+      "name": "Delete Entities on Mark",
+      "description": "Delete all entities on mark 1 or 2",
+      "keywords": ["delete", "删除", "deletemark", "clear mark"],
+      "commands": [
+        "*deletemark comps 1"
+      ],
+      "notes": "Change entity_type (comps, elements, nodes, etc.) as needed."
+    },
+    {
+      "id": "query_node_count",
+      "name": "Query Node Count",
+      "description": "Get total node count in the model",
+      "keywords": ["node count", "节点数", "query nodes", "count nodes", "how many nodes"],
+      "commands": [
+        "set node_count [hm_getmarkvalue nodes 1 \"all\"]",
+        "puts $node_count"
+      ],
+      "notes": "Use hm_getmarkvalue or *getvalue to query entity counts."
+    },
+    {
+      "id": "query_element_count",
+      "name": "Query Element Count",
+      "description": "Get total element count in the model",
+      "keywords": ["element count", "单元数", "query elements", "count elements"],
+      "commands": [
+        "set elem_count [hm_getmarkvalue elements 1 \"all\"]",
+        "puts $elem_count"
+      ],
+      "notes": "Use hm_getmarkvalue or *getvalue to query entity counts."
+    },
+    {
+      "id": "create_coordinate_system",
+      "name": "Create Coordinate System",
+      "description": "Create a local coordinate system",
+      "keywords": ["coordinate system", "坐标系", "create system", "local system"],
+      "commands": [
+        "*systemcreate 1 \"local_sys\" \"origin\" {0 0 0} \"direction\" {1 0 0} {0 1 0}"
+      ],
+      "notes": "Adjust origin and direction vectors as needed."
+    },
+    {
+      "id": "export_model",
+      "name": "Export Model to File",
+      "description": "Save the current model to a file",
+      "keywords": ["export", "导出", "save model", "saveas", "write file"],
+      "commands": [
+        "hm_casestatus",
+        "saveas \"C:/models/my_model.hm\""
+      ],
+      "notes": "Adjust file path. Use hm_windowtofile for image export."
+    },
+    {
+      "id": "mesh_surface",
+      "name": "Mesh Surface with Quad Elements",
+      "description": "Create a structured quad mesh on a surface",
+      "keywords": ["mesh", "网格", "automesh", "quad mesh", "surface mesh", "mesh surface"],
+      "commands": [
+        "*createmark comps 1 \"create\" \"name\" \"mesh_comp\"",
+        "*surfacemeshcreate 1 \"mesh_comp\" 1 0 0 10 10 0 0 10 10",
+        "*propertycreate 1 \"mesh_prop\" \"PSHELL\" 0.003 1",
+        "*materialcreate 1 \"mesh_mat\" \"MAT1\" 2.1e9 0.3 7800"
+      ],
+      "notes": "Adjust surface dimensions and mesh size. For automesh, use *meshsize and *automesh commands."
+    }
+  ]
+}

@@ -15,6 +15,13 @@ from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
+# Load command routes
+_ROUTES_PATH = str(Path(__file__).resolve().parent / "routes.json")
+_ROUTES: list[dict] = []
+if os.path.exists(_ROUTES_PATH):
+    with open(_ROUTES_PATH, encoding="utf-8") as f:
+        _ROUTES = json.load(f).get("routes", [])
+
 
 # ---------------------------------------------------------------------------
 # Tokenizer (supports CJK characters)
@@ -653,6 +660,147 @@ def get_popular_commands() -> str:
         parts.append("")
 
     return "\n".join(parts)
+
+
+@mcp.tool()
+def execute_tcl(
+    command: str,
+    host: str = "127.0.0.1",
+    port: int = 47883,
+) -> str:
+    """Execute a Tcl command in a running HyperMesh instance via TCP.
+
+    Requires HyperMesh to be running with a listener script loaded:
+        source "path/to/hm_listener.tcl"  (in HyperMesh Tcl Console)
+
+    Args:
+        command: Tcl command to execute (e.g. "hm_entityinfo entity 1")
+        host: HyperMesh listener host (default 127.0.0.1)
+        port: HyperMesh listener port (default 47883)
+    """
+    try:
+        from tools.execute_client import HyperMeshExecutor
+        executor = HyperMeshExecutor(host=host, port=port)
+        result = executor.execute(command)
+        executor.close()
+        return result
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def get_command_route(
+    query: str,
+    top_n: int = 3,
+) -> str:
+    """Search verified command routes (sequences of commands for common tasks).
+
+    Returns command sequences for modeling tasks like "create shell plate",
+    "apply constraint", "create material", etc.
+
+    Args:
+        query: Search query (supports Chinese and English)
+        top_n: Maximum number of routes to return
+    """
+    if not _ROUTES:
+        return "No command routes available."
+
+    query_tokens = _tokenize(query)
+    query_lower = query.lower()
+    scored = []
+    for route in _ROUTES:
+        text = f"{route.get('name', '')} {route.get('description', '')} {' '.join(route.get('keywords', []))}".lower()
+        matched = sum(1 for tok in query_tokens if tok in text)
+        if route.get("id", "").lower() in query_lower or route.get("name", "").lower() in query_lower:
+            matched += 3
+        if matched > 0:
+            scored.append((matched, route))
+    scored.sort(key=lambda x: (-x[0], x[1].get("id", "")))
+    results = [r for _, r in scored[:top_n]]
+
+    if not results:
+        return f"No routes found for query: `{query}`"
+
+    parts = [f"## Command Routes for `{query}`\n"]
+    for i, route in enumerate(results, 1):
+        parts.append(f"---\n\n**{i}. {route.get('name', '')}**\n")
+        parts.append(f"**ID:** `{route.get('id', '')}`\n")
+        parts.append(f"**Description:** {route.get('description', '')}\n")
+        parts.append(f"**Commands:**\n")
+        for j, cmd in enumerate(route.get("commands", []), 1):
+            parts.append(f"  {j}. `{cmd}`")
+        notes = route.get("notes", "")
+        if notes:
+            parts.append(f"\n**Notes:** {notes}")
+        parts.append("")
+
+    return "\n".join(parts)
+
+
+@mcp.tool()
+def get_model_status(
+    host: str = "127.0.0.1",
+    port: int = 47883,
+) -> str:
+    """Query current model status from a running HyperMesh instance.
+
+    Returns entity counts (nodes, elements, components, materials, etc.).
+
+    Args:
+        host: HyperMesh listener host (default 127.0.0.1)
+        port: HyperMesh listener port (default 47883)
+    """
+    try:
+        from tools.execute_client import HyperMeshExecutor
+        executor = HyperMeshExecutor(host=host, port=port)
+        if not executor.connect():
+            return "ERROR: Cannot connect to HyperMesh. Is it running with a listener loaded?"
+
+        # Query model status
+        commands = [
+            "set node_count [llength [hm_entityinfo entity nodes]]",
+            "set elem_count [llength [hm_entityinfo entity elements]]",
+            "set comp_count [llength [hm_entityinfo entity comps]]",
+            "set mat_count [llength [hm_entityinfo entity materials]]",
+            "set prop_count [llength [hm_entityinfo entity properties]]",
+            "set sys_count [llength [hm_entityinfo entity systems]]",
+            "puts \"NODES=$node_count\"",
+            "puts \"ELEMENTS=$elem_count\"",
+            "puts \"COMPS=$comp_count\"",
+            "puts \"MATERIALS=$mat_count\"",
+            "puts \"PROPERTIES=$prop_count\"",
+            "puts \"SYSTEMS=$sys_count\"",
+        ]
+        results = []
+        for cmd in commands:
+            results.append(executor.execute(cmd))
+        executor.close()
+
+        # Parse results
+        status = {}
+        for r in results:
+            if "=" in r:
+                key, val = r.strip().split("=", 1)
+                status[key] = val.strip()
+
+        if not status:
+            return "Could not parse model status. Raw results:\n" + "\n".join(results[:6])
+
+        parts = ["## HyperMesh Model Status\n"]
+        labels = {
+            "NODES": "Nodes", "ELEMENTS": "Elements", "COMPS": "Components",
+            "MATERIALS": "Materials", "PROPERTIES": "Properties", "SYSTEMS": "Coordinate Systems",
+        }
+        for key, label in labels.items():
+            if key in status:
+                parts.append(f"- **{label}:** {status[key]}")
+        return "\n".join(parts)
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
 
 
 # ---------------------------------------------------------------------------

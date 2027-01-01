@@ -142,18 +142,26 @@ AI: [调用 search_hypermesh_command("获取单元ID")]
 | `generate_script_template` | 根据场景描述生成 Tcl 脚本模板 |
 | `browse_commands` | 按字母范围浏览命令列表 |
 | `get_popular_commands` | 获取常用/热门命令推荐 |
+| `execute_tcl` | 在运行中的 HyperMesh 执行 Tcl 命令（TCP 连接） |
+| `get_command_route` | 搜索验证过的命令路线（多命令组合序列） |
+| `get_model_status` | 查询当前模型状态（节点/单元/组件数量等） |
 
 ## 技术架构
 
 ```
 hypermesh-mcp/
 ├── tools/
-│   ├── mcp_server.py           # MCP Server (FastMCP) + 三层搜索引擎
+│   ├── mcp_server.py           # MCP Server (FastMCP) + 三层搜索引擎 + 13 个工具
 │   ├── parse_html.py           # DITA HTML 文档解析器
 │   ├── generate_index.py        # 索引构建脚本
-│   ├── hypermesh_index.json    # 预构建索引 (4294 命令)
+│   ├── hypermesh_index.json    # 预构建索引 (4294 命令 + 664 废弃映射)
+│   ├── routes.json             # 验证过的命令路线库 (15 条路线)
+│   ├── execute_client.py       # TCP 客户端 — 在 HyperMesh 中执行 Tcl
+│   ├── hm_listener.tcl         # HyperMesh Tcl 监听器脚本
+│   ├── verify.py               # 四阶段验证框架
 │   ├── __init__.py
 │   └── __main__.py             # 入口点
+├── deploy.py                   # 一键部署脚本
 ├── pyproject.toml              # 包配置
 ├── requirements.txt            # 依赖
 └── README.md
@@ -201,6 +209,48 @@ hypermesh-mcp/
 ```bash
 python -m tools.generate_index --docs "C:/Program Files/Altair/2022/help/hwdesktop/hwd/topics/reference/hm"
 ```
+
+## 一键部署
+
+```bash
+python deploy.py              # 完整部署（探测 + 依赖 + 配置）
+python deploy.py --dry-run    # 只看探测结果
+python deploy.py --verify     # 额外验证 MCP 服务器启动
+```
+
+deploy.py 会自动：
+1. 检测 Python 版本和依赖（自动安装缺失的 mcp/bs4）
+2. 探测 HyperMesh 安装路径（注册表 / 环境变量 / 目录扫描）
+3. 生成 `mcp_config.json` 配置文件
+4. 可选验证 MCP 服务器能否正常启动
+
+## 验证框架
+
+```bash
+python tools/verify.py           # 全部四阶段（含 HyperMesh 交互）
+python tools/verify.py --offline # 仅离线阶段（A/C/D）
+python tools/verify.py --json    # JSON 输出
+```
+
+四阶段验证：
+- **Phase A** — 离线：索引加载、搜索、按名查询、列表、浏览、路线
+- **Phase B** — 交互：execute_tcl 连接 HyperMesh 执行命令
+- **Phase C** — 实体：实体类型过滤、参数详情、相关链接
+- **Phase D** — 批量：批量搜索、脚本模板、路线库
+
+## 执行能力（Tcl 远程执行）
+
+MCP 服务器可通过 TCP 在运行中的 HyperMesh 实例中执行 Tcl 命令。
+
+**启用步骤：**
+1. 在 HyperMesh 中打开 Tcl Console（View → Tcl Console）
+2. 加载监听器脚本：
+   ```tcl
+   source "path/to/tools/hm_listener.tcl"
+   ```
+3. MCP 工具 `execute_tcl` 和 `get_model_status` 即可使用
+
+**命令路线库：** `tools/routes.json` 包含 15 条验证过的命令路线，如"创建壳板"、"施加约束"、"创建材料"等，通过 `get_command_route` 工具搜索。
 
 ## 故障排查
 
