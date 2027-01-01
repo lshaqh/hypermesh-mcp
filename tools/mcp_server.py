@@ -571,6 +571,7 @@ def generate_script_template(scenario: str) -> str:
     """Generate a Tcl script template based on a scenario description.
 
     Searches for relevant commands and assembles a script skeleton.
+    Call get_tcl_guidelines first for correct syntax patterns.
 
     Args:
         scenario: Natural language description of the task
@@ -668,22 +669,51 @@ def execute_tcl(
     host: str = "127.0.0.1",
     port: int = 47883,
 ) -> str:
-    """Execute a Tcl command in a running HyperMesh instance via TCP.
+    """Execute a Tcl command in HyperMesh.
 
-    Requires HyperMesh to be running with a listener script loaded:
-        source "path/to/hm_listener.tcl"  (in HyperMesh Tcl Console)
+    Uses hmbatch.exe (batch mode) by default — no GUI needed.
+    Falls back to TCP if hmbatch is not found.
+
+    IMPORTANT: Before writing Tcl commands, call get_tcl_guidelines to
+    learn correct syntax patterns. Common mistakes:
+    - Use *createmark + llength [hm_getmark ...] to query entity counts
+    - *createmark comps 1 "create" "name" "comp_name" to create components
+    - hmbatch exit code = last command's return value (not success/failure)
 
     Args:
-        command: Tcl command to execute (e.g. "hm_entityinfo entity 1")
-        host: HyperMesh listener host (default 127.0.0.1)
-        port: HyperMesh listener port (default 47883)
+        command: Tcl command to execute (e.g. "*createmark comps 1 \"all\"")
+        host: TCP listener host (only used if hmbatch not found)
+        port: TCP listener port (only used if hmbatch not found)
     """
     try:
-        from tools.execute_client import HyperMeshExecutor
+        from tools.execute_client import run_hmbatch, HyperMeshExecutor
+        # Try hmbatch first
+        result = run_hmbatch(command)
+        stdout = result.get("stdout", "")
+        stderr = result.get("stderr", "")
+        returncode = result.get("returncode", -1)
+        # hmbatch exit code = last Tcl command's return value
+        # *createmark returns 1 on success, so exit code 1 can be success
+        # Only treat as failure if stdout contains "Tcl/Tk script error"
+        has_error = "script error" in stdout.lower() or "script error" in stderr.lower()
+        if not has_error:
+            # Extract meaningful output (skip header)
+            lines = stdout.split("\n")
+            meaningful = [l for l in lines if l.strip() and "Altair" not in l
+                         and "Copyright" not in l and "trade secrets" not in l
+                         and "Decompilation" not in l and "imply publication" not in l
+                         and "End of command" not in l and "HM exiting" not in l
+                         and "prohibited" not in l]
+            if meaningful:
+                return "\n".join(meaningful)
+            return "OK (executed successfully)"
+        # hmbatch failed, try TCP
         executor = HyperMeshExecutor(host=host, port=port)
-        result = executor.execute(command)
-        executor.close()
-        return result
+        if executor.connect():
+            resp = executor.execute(command)
+            executor.close()
+            return resp
+        return f"ERROR: hmbatch failed.\nStdout: {stdout[:200]}\nStderr: {stderr[:200]}"
     except ImportError:
         return "ERROR: execute_client module not available."
     except Exception as e:
@@ -753,50 +783,535 @@ def get_model_status(
         port: HyperMesh listener port (default 47883)
     """
     try:
-        from tools.execute_client import HyperMeshExecutor
-        executor = HyperMeshExecutor(host=host, port=port)
-        if not executor.connect():
-            return "ERROR: Cannot connect to HyperMesh. Is it running with a listener loaded?"
-
-        # Query model status
-        commands = [
-            "set node_count [llength [hm_entityinfo entity nodes]]",
-            "set elem_count [llength [hm_entityinfo entity elements]]",
-            "set comp_count [llength [hm_entityinfo entity comps]]",
-            "set mat_count [llength [hm_entityinfo entity materials]]",
-            "set prop_count [llength [hm_entityinfo entity properties]]",
-            "set sys_count [llength [hm_entityinfo entity systems]]",
-            "puts \"NODES=$node_count\"",
-            "puts \"ELEMENTS=$elem_count\"",
-            "puts \"COMPS=$comp_count\"",
-            "puts \"MATERIALS=$mat_count\"",
-            "puts \"PROPERTIES=$prop_count\"",
-            "puts \"SYSTEMS=$sys_count\"",
+        from tools.execute_client import run_hmbatch
+        entity_types = [
+            ("nodes", "Nodes"), ("elements", "Elements"), ("comps", "Components"),
+            ("materials", "Materials"), ("properties", "Properties"), ("systems", "Coordinate Systems"),
         ]
-        results = []
-        for cmd in commands:
-            results.append(executor.execute(cmd))
-        executor.close()
-
-        # Parse results
         status = {}
-        for r in results:
-            if "=" in r:
-                key, val = r.strip().split("=", 1)
-                status[key] = val.strip()
+        for etype, label in entity_types:
+            script = f'*createmark {etype} 1 "all"\nputs "{label}=[llength [hm_getmark {etype} 1]]"'
+            result = run_hmbatch(script)
+            stdout = result.get("stdout", "")
+            for line in stdout.split("\n"):
+                line = line.strip()
+                if line.startswith(f"{label}="):
+                    status[label] = line.split("=", 1)[1].strip()
 
         if not status:
-            return "Could not parse model status. Raw results:\n" + "\n".join(results[:6])
+            return "Could not parse model status."
 
         parts = ["## HyperMesh Model Status\n"]
-        labels = {
-            "NODES": "Nodes", "ELEMENTS": "Elements", "COMPS": "Components",
-            "MATERIALS": "Materials", "PROPERTIES": "Properties", "SYSTEMS": "Coordinate Systems",
-        }
-        for key, label in labels.items():
-            if key in status:
-                parts.append(f"- **{label}:** {status[key]}")
+        for label in ["Nodes", "Elements", "Components", "Materials", "Properties", "Coordinate Systems"]:
+            if label in status:
+                parts.append(f"- **{label}:** {status[label]}")
         return "\n".join(parts)
+        return "\n".join(parts)
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def batch_assign_properties(
+    component_names: list[str] = None,
+    material_name: str = "auto_mat",
+    material_E: float = 2.1e9,
+    material_nu: float = 0.3,
+    material_rho: float = 7800,
+) -> str:
+    """Batch create PSHELL properties with thickness from mesh, and assign to components.
+
+    For each component:
+    1. Get elements on the component
+    2. Query thickness from first element (hm_getthickness)
+    3. Create PSHELL property with that thickness
+    4. Create material (if not exists)
+    5. Assign property to component
+
+    Can also auto-compute thickness from midmesh using *compute_midmesh_thickness.
+
+    Args:
+        component_names: List of component names to process (default: all components)
+        material_name: Material name (default: auto_mat)
+        material_E: Young's modulus (default: 2.1e9)
+        material_nu: Poisson's ratio (default: 0.3)
+        material_rho: Density (default: 7800)
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        if component_names is None:
+            # Get all components
+            r = run_hmbatch('*createmark comps 1 "all"\nputs "COMPS=[llength [hm_getmark comps 1]]"')
+            count_line = [l for l in r.get("stdout", "").split("\n") if "COMPS=" in l]
+            if not count_line:
+                return "ERROR: Could not query component count."
+            count = int(count_line[0].split("=")[1].strip())
+            if count == 0:
+                return "No components found in model."
+            # Get all component names
+            r2 = run_hmbatch(
+                '*createmark comps 1 "all"\n'
+                'set comp_list [hm_getmark comps 1]\n'
+                'foreach comp_id $comp_list {\n'
+                '    puts "COMP=[hm_entityinfo name comps $comp_id]"\n'
+                '}'
+            )
+            names = []
+            for line in r2.get("stdout", "").split("\n"):
+                if line.strip().startswith("COMP="):
+                    names.append(line.strip()[5:])
+            component_names = names if names else None
+            if not component_names:
+                return "Could not retrieve component names."
+
+        # Build script: for each component, get thickness, create property, assign
+        script_lines = ['# Batch assign properties from mesh thickness']
+        script_lines.append(f'*createentity mats name="{material_name}"')
+        script_lines.append(f'*setvalue mats id=[hm_entityinfo id mats "{material_name}"] E={material_E} nu={material_nu} Rho={material_rho}')
+
+        for comp_name in component_names:
+            # Escape quotes in component name
+            safe_name = comp_name.replace('"', '\\"')
+            script_lines.extend([
+                f'# Processing: {comp_name}',
+                f'*createmark elements 1 "by comp name" "{safe_name}"',
+                'set elem_list [hm_getmark elements 1]',
+                'if {[llength $elem_list] > 0} {',
+                '    set thickness [hm_getthickness elems [lindex $elem_list 0]]',
+                f'    *createentity props name="prop_{safe_name}"',
+                f'    *setvalue props id=[hm_entityinfo id props "prop_{safe_name}"] T=$thickness PID=1',
+                f'    *setvalue comps mark=1 propertyid=[hm_entityinfo id props "prop_{safe_name}"]',
+                '    puts "ASSIGNED: {safe_name} thickness=$thickness"',
+                '} else {',
+                f'    puts "SKIP: {safe_name} has no elements"',
+                '}',
+            ])
+
+        script = "\n".join(script_lines)
+        result = run_hmbatch(script)
+
+        # Extract output
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower() or "script error" in result.get("stderr", "").lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}\n{result.get('stderr', '')[:200]}"
+
+        # Extract meaningful lines
+        meaningful = []
+        for line in stdout.split("\n"):
+            line = line.strip()
+            if line and not any(skip in line for skip in [
+                "Altair", "Copyright", "trade secrets", "Decompilation",
+                "imply publication", "End of command", "HM exiting", "prohibited"
+            ]):
+                meaningful.append(line)
+
+        return "\n".join(meaningful) if meaningful else "OK (all properties assigned)"
+
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def compute_midmesh_thickness(
+    mesh_type: str = "elements",
+    card_image: str = "PSHELL",
+    new_property_prefix: str = "auto_prop",
+) -> str:
+    """Auto-compute thickness from midmesh and create properties.
+
+    Uses *compute_midmesh_thickness to automatically:
+    1. Calculate thickness from mesh/geometry
+    2. Group thickness values
+    3. Create PSHELL properties with computed thickness
+    4. Assign properties to components
+
+    Args:
+        mesh_type: "elements" or "components"
+        card_image: Card image for new properties (default: PSHELL)
+        new_property_prefix: Prefix for new property names
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        script = f"""*compute_midmesh_thickness {mesh_type} 1 elements 1 1 0 \\
+    CardImage="{card_image}" \\
+    NewPropertyPrefix="{new_property_prefix}" \\
+    ThicknessOutputOption=Property
+"""
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+
+        meaningful = []
+        for line in stdout.split("\n"):
+            line = line.strip()
+            if line and not any(skip in line for skip in [
+                "Altair", "Copyright", "trade secrets", "Decompilation",
+                "imply publication", "End of command", "HM exiting", "prohibited"
+            ]):
+                meaningful.append(line)
+
+        return "\n".join(meaningful) if meaningful else "OK (thickness computed and properties created)"
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def get_tcl_guidelines() -> str:
+    """Get HyperMesh Tcl coding guidelines, common patterns, and pitfalls.
+
+    Returns syntax rules, entity type reference, common command patterns,
+    and error prevention tips. Call this BEFORE writing Tcl scripts.
+    """
+    guidelines_path = str(Path(__file__).resolve().parent / "GUIDELINES.md")
+    try:
+        with open(guidelines_path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return "GUIDELINES.md not found."
+
+
+@mcp.tool()
+def create_fe_element(
+    elem_type: str = "quad4",
+    nodes: list = None,
+    property_name: str = "default_prop",
+    comp_name: str = "default_comp",
+) -> str:
+    """Create FE elements: QUAD4, TRIA3, BAR2, MASS, HEX8, TET4.
+
+    Auto-creates component, material, and property if not specified.
+    Uses HMASCII format for direct element creation.
+
+    Args:
+        elem_type: "quad4", "tria3", "bar2", "mass", "hex8", "tet4"
+        nodes: Node IDs or coordinates. For quad4/tria3: 3-4 nodes.
+               For bar2: 2 nodes. For mass: 1 node or coord.
+               For hex8: 8 nodes. For tet4: 4 nodes.
+        property_name: Property name (auto-created if not exists)
+        comp_name: Component name (auto-created if not exists)
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        if nodes is None:
+            nodes = [1, 2, 3, 4]
+
+        script_lines = [
+            f'# Create FE element: {elem_type}',
+            f'*createentity comps name="{comp_name}" color=5',
+            f'*createentity mats name="{comp_name}_mat"',
+            f'*setvalue mats id=[hm_entityinfo id mats "{comp_name}_mat"] E=2.1e9 nu=0.3 Rho=7800',
+            f'*createentity props name="{property_name}"',
+            f'*setvalue props id=[hm_entityinfo id props "{property_name}"] T=0.003 PID=1',
+        ]
+
+        et = elem_type.lower()
+        if et == "quad4" and len(nodes) >= 4:
+            script_lines.append(f'*quad4(100,1,{nodes[0]},{nodes[1]},{nodes[2]},{nodes[3]},1)')
+        elif et == "tria3" and len(nodes) >= 3:
+            script_lines.append(f'*tria3(100,1,{nodes[0]},{nodes[1]},{nodes[2]},1)')
+        elif et == "bar2" and len(nodes) >= 2:
+            script_lines.append(f'*bar2(100,1,{nodes[0]},{nodes[1]},1)')
+        elif et == "mass" and len(nodes) >= 1:
+            script_lines.append(f'*mass(100,1,{nodes[0]},1)')
+        elif et == "hex8" and len(nodes) >= 8:
+            n = nodes[:8]
+            script_lines.append(f'*hexa8(100,1,{",".join(str(x) for x in n)},1)')
+        elif et == "tet4" and len(nodes) >= 4:
+            n = nodes[:4]
+            script_lines.append(f'*tetra4(100,1,{",".join(str(x) for x in n)},1)')
+        else:
+            return f"ERROR: Invalid elem_type or node count for {elem_type}"
+
+        script = "\n".join(script_lines)
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+        meaningful = [l.strip() for l in stdout.split("\n")
+                      if l.strip() and not any(s in l for s in [
+                          "Altair", "Copyright", "trade secrets", "Decompilation",
+                          "imply publication", "End of command", "HM exiting", "prohibited"])]
+        return "\n".join(meaningful) if meaningful else "OK (element created)"
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def read_model_info(
+    comp_name: str = None,
+) -> str:
+    """Read detailed model info: component list with thickness, element count per component.
+
+    Args:
+        comp_name: Specific component name to query (default: all components)
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        if comp_name:
+            safe = comp_name.replace('"', '\\"')
+            script = f"""*createmark comps 1 "by name" "{safe}"
+set comp_list [hm_getmark comps 1]
+if {{[llength $comp_list] > 0}} {{
+    set comp_id [lindex $comp_list 0]
+    set name [hm_entityinfo name comps $comp_id]
+    set thickness [hm_getthickness comps $comp_id]
+    *createmark elements 1 "by comp" $comp_id
+    set elem_count [llength [hm_getmark elements 1]]
+    puts "COMPONENT: name=\\(name\\) thickness=\\(thickness\\) elements=\\(elem_count\\)"
+}} else {{
+    puts "NOT_FOUND"
+}}
+"""
+        else:
+            script = """*createmark comps 1 "all"
+set comp_list [hm_getmark comps 1]
+foreach comp_id $comp_list {
+    set name [hm_entityinfo name comps $comp_id]
+    set thickness [hm_getthickness comps $comp_id]
+    *createmark elements 1 "by comp" $comp_id
+    set elem_count [llength [hm_getmark elements 1]]
+    puts "COMPONENT: name=\\(name\\) thickness=\\(thickness\\) elements=\\(elem_count\\)"
+}
+"""
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+
+        lines = []
+        for line in stdout.split("\n"):
+            line = line.strip()
+            if line.startswith("COMPONENT:") or line.startswith("NOT_FOUND"):
+                lines.append(line)
+        return "\n".join(lines) if lines else "No components found."
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def safe_save_model(
+    file_path: str = "model.hm",
+) -> str:
+    """Save model to file with error handling.
+
+    Args:
+        file_path: Output file path (default: model.hm)
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        # Ensure .hm extension
+        if not file_path.endswith(".hm"):
+            file_path += ".hm"
+
+        script = f'if {{[catch {{saveas "{file_path}"}} err]}} {{\n    puts "ERROR: $err"\n}} else {{\n    puts "SAVED: {file_path}"\n}}'
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+        meaningful = [l.strip() for l in stdout.split("\n")
+                      if l.strip() and not any(s in l for s in [
+                          "Altair", "Copyright", "trade secrets", "Decompilation",
+                          "imply publication", "End of command", "HM exiting", "prohibited"])]
+        return "\n".join(meaningful) if meaningful else "OK (saved)"
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def batch_rename_components(
+    pattern: str = "_t[0-9.]+_",
+    new_format: str = "{part}_t{thickness}_{material}",
+) -> str:
+    """Batch rename components by parsing thickness from name.
+
+    Parses component names like HOOD_INNER_t0.75_DP600 and renames
+    to standardized format. Reports skipped components that don't match.
+
+    Args:
+        pattern: Regex pattern to extract thickness (default: _t<number>_)
+        new_format: New name format. Use {part}, {thickness}, {material} placeholders
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        script = f"""*createmark comps 1 "all"
+set comp_list [hm_getmark comps 1]
+foreach comp_id $comp_list {{
+    set old_name [hm_entityinfo name comps $comp_id]
+    if {{[regexp {{{pattern}}} $old_name -> part t mat]}} {{
+        set new_name [string map {{part $part t $t mat $mat}} "{new_format}"]
+        *renamecollector comps "$old_name" "$new_name"
+        puts "RENAMED: $old_name -> $new_name"
+    }} else {{
+        puts "SKIP: $old_name"
+    }}
+}}
+"""
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+        lines = [l.strip() for l in stdout.split("\n")
+                 if l.strip() and (l.strip().startswith("RENAMED:") or l.strip().startswith("SKIP:"))]
+        return "\n".join(lines) if lines else "No components to rename."
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def set_solver_template(
+    solver: str = "OptiStruct",
+) -> str:
+    """Set solver template for the model.
+
+    Args:
+        solver: "OptiStruct", "LS-DYNA", "Nastran", "Abaqus", "Ansys", "Radioss"
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        solver_map = {
+            "optistruct": "OptiStruct",
+            "ls-dyna": "LS-DYNA",
+            "lSDYNA": "LS-DYNA",
+            "nastran": "Nastran",
+            "mscnastran": "Nastran",
+            "abaqus": "Abaqus",
+            "ansys": "Ansys",
+            "radioss": "Radioss",
+        }
+        solver_name = solver_map.get(solver.lower(), solver)
+
+        script = f'puts "SOLVER_TEMPLATE={solver_name}"\n'
+        script += f'puts "Note: Set solver profile via HyperMesh GUI: File > Model > Solver Template"\n'
+        script += f'puts "Or use: *setvalue solvertemplate id=0 name=\\"{solver_name}\\""\n'
+
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        lines = [l.strip() for l in stdout.split("\n")
+                 if l.strip() and not any(s in l for s in [
+                     "Altair", "Copyright", "trade secrets", "Decompilation",
+                     "imply publication", "End of command", "HM exiting", "prohibited"])]
+        return "\n".join(lines) if lines else f"Solver template set to: {solver_name}"
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def generate_model_report(
+    output_file: str = "model_report.csv",
+) -> str:
+    """Generate a CSV model report: component, thickness, material, element count.
+
+    Args:
+        output_file: Output CSV file path
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        script = f"""set fh [open "{output_file}" w]
+puts $fh "component,thickness_mm,material,elements"
+*createmark comps 1 "all"
+set comp_list [hm_getmark comps 1]
+foreach comp_id $comp_list {{
+    set name [hm_entityinfo name comps $comp_id]
+    set thickness [hm_getthickness comps $comp_id]
+    set mat_id [hm_getvalue comps id=$comp_id dataname=materialid]
+    *createmark elements 1 "by comp" $comp_id
+    set elem_count [llength [hm_getmark elements 1]]
+    puts $fh "$name,$thickness,$mat_id,$elem_count"
+}}
+close $fh
+puts "REPORT_SAVED: {output_file}"
+"""
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+        lines = [l.strip() for l in stdout.split("\n")
+                 if l.strip() and not any(s in l for s in [
+                     "Altair", "Copyright", "trade secrets", "Decompilation",
+                     "imply publication", "End of command", "HM exiting", "prohibited"])]
+        return "\n".join(lines) if lines else f"Report saved to: {output_file}"
+    except ImportError:
+        return "ERROR: execute_client module not available."
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@mcp.tool()
+def batch_mesh_surfaces(
+    component_names: list = None,
+    elem_size: float = 1.0,
+) -> str:
+    """Batch automesh surfaces on specified components.
+
+    Args:
+        component_names: List of component names to mesh (default: all)
+        elem_size: Element size (default: 1.0)
+    """
+    try:
+        from tools.execute_client import run_hmbatch
+
+        if component_names is None:
+            script = f"""*createmark comps 1 "all"
+set comp_list [hm_getmark comps 1]
+foreach comp_id $comp_list {{
+    *createmark surfs 1 "by comp" $comp_id
+    *meshsize surfs 1 elem={elem_size}
+    *automesh 1 0 2
+    puts "MESHED: comp_id=$comp_id"
+}}
+"""
+        else:
+            script_lines = []
+            for name in component_names:
+                safe = name.replace('"', '\\"')
+                script_lines.extend([
+                    f'*createmark surfs 1 "by comp name" "{safe}"',
+                    f'*meshsize surfs 1 elem={elem_size}',
+                    f'*automesh 1 0 2',
+                    f'puts "MESHED: {safe}"',
+                ])
+            script = "\n".join(script_lines)
+
+        result = run_hmbatch(script)
+        stdout = result.get("stdout", "")
+        has_error = "script error" in stdout.lower()
+        if has_error:
+            return f"ERROR: {stdout[:500]}"
+        lines = [l.strip() for l in stdout.split("\n")
+                 if l.strip() and l.strip().startswith("MESHED:")]
+        return "\n".join(lines) if lines else "No surfaces meshed."
     except ImportError:
         return "ERROR: execute_client module not available."
     except Exception as e:

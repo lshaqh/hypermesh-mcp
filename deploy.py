@@ -180,10 +180,10 @@ def main():
             server_script = str(Path(repo_path) / "tools" / "mcp_server.py")
             result = subprocess.run(
                 [sys.executable, "-c",
-                 f"import sys; sys.path.insert(0, '{repo_path}'); "
-                 f"from tools.mcp_server import HyperMeshSearcher; "
-                 f"s = HyperMeshSearcher('{Path(repo_path) / 'tools' / 'hypermesh_index.json'}'); "
-                 f"print('OK: {} commands loaded'.format(len(s.commands)))"],
+                 "import sys; sys.path.insert(0, '" + repo_path + "'); "
+                 "from tools.mcp_server import HyperMeshSearcher; "
+                 "s = HyperMeshSearcher('" + str(Path(repo_path) / 'tools' / 'hypermesh_index.json') + "'); "
+                 "print('OK:', len(s.commands), 'commands loaded')"],
                 capture_output=True, text=True, timeout=10
             )
             if result.returncode == 0:

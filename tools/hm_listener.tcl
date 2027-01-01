@@ -1,16 +1,6 @@
-"""Reference Tcl listener script for HyperMesh.
-
-Load this in HyperMesh's Tcl Console to enable MCP execution:
-    source "path/to/hm_listener.tcl"
-
-It creates a TCP server on port 47883 that accepts one-line Tcl commands
-and returns results. This enables the MCP server to execute commands
-in a running HyperMesh instance.
-"""
-
 # HyperMesh Tcl Listener Script
-# Usage: source "path/to/hm_listener.tcl" in HyperMesh Tcl Console
-# Listens on TCP port 47883, accepts one-line Tcl commands
+# Load: source "path/to/hm_listener.tcl"  or  hmopengl.exe -tcl "path/to/hm_listener.tcl"
+# Listens on TCP port 47883, executes one-line Tcl commands and returns eval result.
 
 set ::hm_listener_port 47883
 
@@ -38,12 +28,16 @@ proc hm_listener_handle {sock} {
         flush $sock
         return
     }
-    # Execute the Tcl command and capture output
-    set result ""
+
+    # Execute command and capture result
     if {[catch {set result [eval $line]} err]} {
         puts $sock "ERROR: $err"
     } else {
-        puts $sock $result
+        if {$result ne ""} {
+            puts $sock $result
+        } else {
+            puts $sock ""
+        }
     }
     flush $sock
 }
@@ -56,5 +50,4 @@ proc hm_listener_stop {} {
     }
 }
 
-# Auto-start on source
 hm_listener_start

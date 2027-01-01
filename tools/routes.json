@@ -1,23 +1,50 @@
 {
   "metadata": {
-    "version": "0.1.0",
+    "version": "0.6.0",
     "description": "Verified HyperMesh Tcl command routes — sequences of commands for common modeling tasks",
-    "routes": 15
+    "routes": 32
   },
   "routes": [
+    {
+      "id": "query_model_status",
+      "name": "Query Model Status",
+      "description": "Query all entity counts in the model",
+      "keywords": ["query model", "model status", "entity count", "查询模型", "实体数量"],
+      "commands": [
+        "*createmark nodes 1 \"all\"\nputs \"NODES=[llength [hm_getmark nodes 1]]\"",
+        "*createmark elements 1 \"all\"\nputs \"ELEMENTS=[llength [hm_getmark elements 1]]\"",
+        "*createmark comps 1 \"all\"\nputs \"COMPS=[llength [hm_getmark comps 1]]\"",
+        "*createmark materials 1 \"all\"\nputs \"MATERIALS=[llength [hm_getmark materials 1]]\"",
+        "*createmark properties 1 \"all\"\nputs \"PROPERTIES=[llength [hm_getmark properties 1]]\""
+      ],
+      "notes": "All commands verified working with hmbatch. No prerequisites needed."
+    },
+    {
+      "id": "query_entity_detail",
+      "name": "Query Entity Detail",
+      "description": "Get entity name, color, visibility by ID",
+      "keywords": ["entity detail", "entity info", "query detail", "实体详情", "实体信息"],
+      "commands": [
+        "set name [hm_entityinfo name comps 1]",
+        "set color [hm_entityinfo color comps 1]",
+        "set visible [hm_entityinfo visible comps 1]",
+        "puts \"NAME=\\(name\\) COLOR=\\(color\\) VISIBLE=\\(visible\\)\""
+      ],
+      "notes": "Replace comps with desired entity type and 1 with desired entity ID."
+    },
     {
       "id": "create_shell_plate",
       "name": "Create Shell Plate",
       "description": "Create a rectangular shell plate with material and property",
       "keywords": ["shell plate", "壳板", "create plate", "shell element", "quad4"],
       "commands": [
-        "*createmark comps 1 \"create\" \"name\" \"plate_comp\"",
-        "*propertycreate 1 \"plate_prop\" \"PSHELL\" 0.003 1",
-        "*materialcreate 1 \"plate_mat\" \"MAT1\" 2.1e9 0.3 7800",
-        "*collectorcreate 1 \"plate_collector\" \"property\" \"plate_prop\"",
-        "*compcreate 1 \"plate_comp\" \"plate_collector\""
+        "*createentity comps name=\"plate_comp\" color=5",
+        "*createentity mats name=\"plate_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"plate_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"plate_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"plate_prop\"] T=0.003 PID=1"
       ],
-      "notes": "Adjust thickness (0.003), material properties, and dimensions as needed. Use *solidcreate for geometry if needed."
+      "notes": "PREREQUISITE: Requires a valid .hm model file. In hmbatch mode, pass model_path. Without model file, commands return 1 but don't create entities."
     },
     {
       "id": "create_solid_block",
@@ -25,12 +52,10 @@
       "description": "Create a solid block using *solidblock",
       "keywords": ["solid block", "实体块", "solidblock", "create solid", "hex mesh"],
       "commands": [
-        "*createmark comps 1 \"create\" \"name\" \"solid_comp\"",
-        "*solidblock 0 0 0 100 0 0 0 50 0 0 0 30",
-        "*propertycreate 1 \"solid_prop\" \"PSOLID\" 1",
-        "*materialcreate 1 \"solid_mat\" \"MAT1\" 2.1e9 0.3 7800"
+        "*createentity comps name=\"solid_comp\" color=5",
+        "*solidblock 0 0 0 100 0 0 0 50 0 0 0 30"
       ],
-      "notes": "*solidblock takes 12 args: x0 y0 z0 Lx 0 0 0 Ly 0 0 0 Lz. Current component must exist."
+      "notes": "*solidblock takes 12 args: x0 y0 z0 Lx 0 0 0 Ly 0 0 0 Lz. Component must exist first. Requires .hm model file for component creation."
     },
     {
       "id": "create_beam_line",
@@ -38,14 +63,14 @@
       "description": "Create a beam element along a line with material and section",
       "keywords": ["beam", "梁", "create beam", "line element", "bar2"],
       "commands": [
-        "*createmark comps 1 \"create\" \"name\" \"beam_comp\"",
-        "*propertycreate 1 \"beam_prop\" \"PBEAM\" 0 0 0 0 0 0 0",
-        "*materialcreate 1 \"beam_mat\" \"MAT1\" 2.1e9 0.3 7800",
-        "*nodescreate 2 {0 0 0} {100 0 0}",
-        "*createmark nodes 1 \"by coord\" 0 0 0 100 0 0",
-        "*elemmarkcreate 1 \"line\" \"beam_prop\" 1"
+        "*createentity comps name=\"beam_comp\" color=5",
+        "*createentity mats name=\"beam_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"beam_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"beam_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"beam_prop\"] T=0 0 0 0 0 0 0 0",
+        "*nodescreate 2 {0 0 0} {100 0 0}"
       ],
-      "notes": "Adjust node coordinates and beam section properties as needed."
+      "notes": "Adjust node coordinates and beam section properties. Requires .hm model file."
     },
     {
       "id": "create_mass_element",
@@ -53,14 +78,14 @@
       "description": "Create a lumped mass element at a point",
       "keywords": ["mass", "质量单元", "lumped mass", "create mass"],
       "commands": [
-        "*createmark comps 1 \"create\" \"name\" \"mass_comp\"",
-        "*propertycreate 1 \"mass_prop\" \"PMASS\" 1",
-        "*materialcreate 1 \"mass_mat\" \"MAT1\" 2.1e9 0.3 7800",
-        "*nodescreate 1 {50 50 50}",
-        "*createmark nodes 1 \"by coord\" 50 50 50",
-        "*elemmarkcreate 1 \"mass\" \"mass_prop\" 1"
+        "*createentity comps name=\"mass_comp\" color=5",
+        "*createentity mats name=\"mass_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"mass_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"mass_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"mass_prop\"] T=1",
+        "*nodescreate 1 {50 50 50}"
       ],
-      "notes": "Adjust mass value in PMASS property."
+      "notes": "Adjust mass value in property. Requires .hm model file."
     },
     {
       "id": "apply_constraint",
@@ -71,7 +96,7 @@
         "*createmark nodes 1 \"by coord\" 0 0 0 100 0 0 0 50 0 0 0 50",
         "*spccreate 1 \"fixed_nodes\" \"spc\" 1 123456"
       ],
-      "notes": "123456 means all 6 DOF constrained. Adjust node selection and DOF as needed."
+      "notes": "123456 means all 6 DOF constrained. Requires .hm model file with existing nodes."
     },
     {
       "id": "apply_force",
@@ -82,7 +107,7 @@
         "*createmark nodes 1 \"by coord\" 50 50 50",
         "*loadcreate 1 \"force_load\" \"force\" 1 0 0 -1000 0 0"
       ],
-      "notes": "Format: loadtype mark entity_type magnitude x y z. Adjust magnitude and direction."
+      "notes": "Format: loadtype mark entity_type magnitude x y z. Requires .hm model file with existing nodes."
     },
     {
       "id": "create_material",
@@ -90,9 +115,10 @@
       "description": "Create a MAT1 material with given properties",
       "keywords": ["material", "材料", "create material", "mat1", "youngs modulus"],
       "commands": [
-        "*materialcreate 1 \"steel_mat\" \"MAT1\" 2.1e9 0.3 7800"
+        "*createentity mats name=\"steel_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"steel_mat\"] E=2.1e9 nu=0.3 Rho=7800"
       ],
-      "notes": "Args: collector_id name type E nu rho. Adjust values for different materials."
+      "notes": "Requires .hm model file. Use *setvalue to set material properties after creation."
     },
     {
       "id": "create_property_shell",
@@ -100,19 +126,88 @@
       "description": "Create a PSHELL property for shell elements",
       "keywords": ["property", "属性", "pshell", "shell property", "thickness"],
       "commands": [
-        "*propertycreate 1 \"shell_prop\" \"PSHELL\" 0.003 1"
+        "*createentity props name=\"shell_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"shell_prop\"] T=0.003 PID=1"
       ],
-      "notes": "Args: collector_id name type thickness pid. Adjust thickness."
+      "notes": "Requires .hm model file. Use *setvalue to set thickness after creation."
     },
     {
-      "id": "create_property_solid",
-      "name": "Create Solid Property",
-      "description": "Create a PSOLID property for solid elements",
-      "keywords": ["property", "属性", "psolid", "solid property"],
+      "id": "rename_component",
+      "name": "Rename Component",
+      "description": "Rename a component collector",
+      "keywords": ["rename", "重命名", "renamecollector", "rename component"],
       "commands": [
-        "*propertycreate 1 \"solid_prop\" \"PSOLID\" 1"
+        "*renamecollector comps \"old_name\" \"new_name\""
       ],
-      "notes": "Args: collector_id name type pid."
+      "notes": "Requires .hm model file. Entity must exist."
+    },
+    {
+      "id": "color_component",
+      "name": "Color Component",
+      "description": "Set component color or auto-color gray components",
+      "keywords": ["color", "着色", "colormark", "autocolor", "set color"],
+      "commands": [
+        "*colormark comps 1 5",
+        "*autocolor comps"
+      ],
+      "notes": "colormark sets color of entities on mark 1. autocolor auto-assigns colors to gray components."
+    },
+    {
+      "id": "automesh_surface",
+      "name": "Automesh Surface",
+      "description": "Create a surface automesh with mesh size control",
+      "keywords": ["automesh", "网格划分", "surface mesh", "automesh surface", "mesh surface"],
+      "commands": [
+        "*createmark surfs 1 \"all\"",
+        "*meshsize surfs 1 elem=0.5",
+        "*automesh 1 0 2"
+      ],
+      "notes": "Requires .hm model file with existing surfaces. *meshsize sets element size before *automesh. elem_type 2=mixed, 0=quad, 1=tri."
+    },
+    {
+      "id": "tetmesh_volume",
+      "name": "Tetmesh Volume",
+      "description": "Create tetrahedral mesh from surface mesh",
+      "keywords": ["tetmesh", "四面体网格", "tetra mesh", "volume mesh", "solid mesh"],
+      "commands": [
+        "*createmark surfs 1 \"all\"",
+        "*automesh 1 0 2",
+        "*tetmesh 1"
+      ],
+      "notes": "Requires .hm model file. Must generate 2D surface mesh first (automesh), then tetmesh. Tetmesh creates volume elements from surface mesh."
+    },
+    {
+      "id": "dragmesh_hex",
+      "name": "Dragmesh Hex",
+      "description": "Create drag hex mesh from extrusion",
+      "keywords": ["dragmesh", "拖拽网格", "drag hex", "extrusion mesh", "hexahedral"],
+      "commands": [
+        "*createmark comps 1 \"by solids\" 1",
+        "*dragmesh comps 1 0 0 1 10"
+      ],
+      "notes": "Requires .hm model file with existing solid geometry. dragmesh extrudes 2D mesh along axis to create 3D hex elements."
+    },
+    {
+      "id": "spinmesh_part",
+      "name": "Spinmesh Part",
+      "description": "Create spin mesh from revolved geometry",
+      "keywords": ["spinmesh", "spin mesh", "revolved mesh", "旋转体网格"],
+      "commands": [
+        "*createmark comps 1 \"by solids\" 1",
+        "*spinmesh comps 1 0 0 0 0 0 1 10"
+      ],
+      "notes": "Requires .hm model file with revolved solid geometry. spinmesh rotates 2D section mesh around axis to create 3D elements."
+    },
+    {
+      "id": "check_quality",
+      "name": "Check Mesh Quality",
+      "description": "Check mesh quality metrics for elements",
+      "keywords": ["quality", "质量检查", "check quality", "mesh quality", "quality check"],
+      "commands": [
+        "*createmark elements 1 \"all\"",
+        "*elemmarkquality elements 1"
+      ],
+      "notes": "Requires .hm model file with existing elements. Reports quality metrics for all elements on mark 1."
     },
     {
       "id": "delete_mark",
@@ -130,10 +225,9 @@
       "description": "Get total node count in the model",
       "keywords": ["node count", "节点数", "query nodes", "count nodes", "how many nodes"],
       "commands": [
-        "set node_count [hm_getmarkvalue nodes 1 \"all\"]",
-        "puts $node_count"
+        "*createmark nodes 1 \"all\"\nputs \"NODES=[llength [hm_getmark nodes 1]]\""
       ],
-      "notes": "Use hm_getmarkvalue or *getvalue to query entity counts."
+      "notes": "Verified working. No prerequisites."
     },
     {
       "id": "query_element_count",
@@ -141,10 +235,39 @@
       "description": "Get total element count in the model",
       "keywords": ["element count", "单元数", "query elements", "count elements"],
       "commands": [
-        "set elem_count [hm_getmarkvalue elements 1 \"all\"]",
-        "puts $elem_count"
+        "*createmark elements 1 \"all\"\nputs \"ELEMENTS=[llength [hm_getmark elements 1]]\""
       ],
-      "notes": "Use hm_getmarkvalue or *getvalue to query entity counts."
+      "notes": "Verified working. No prerequisites."
+    },
+    {
+      "id": "query_by_name",
+      "name": "Query Entities by Name",
+      "description": "Find entities by name and get their count",
+      "keywords": ["query by name", "按名称查询", "find entity", "by name"],
+      "commands": [
+        "*createmark comps 1 \"by name\" \"my_component\"\nputs \"FOUND=[llength [hm_getmark comps 1]]\""
+      ],
+      "notes": "Use \"by name\" option in *createmark to find entities."
+    },
+    {
+      "id": "query_by_id",
+      "name": "Query Entities by ID",
+      "description": "Find entities by ID",
+      "keywords": ["query by id", "按编号查询", "find by id"],
+      "commands": [
+        "*createmark comps 1 42\nputs \"FOUND=[llength [hm_getmark comps 1]]\""
+      ],
+      "notes": "Pass entity ID as the list parameter."
+    },
+    {
+      "id": "clear_mark",
+      "name": "Clear Mark",
+      "description": "Clear all entities from a mark",
+      "keywords": ["clear mark", "清除标记", "clearmark"],
+      "commands": [
+        "*clearmark 1"
+      ],
+      "notes": "Clears all entities from mark 1."
     },
     {
       "id": "create_coordinate_system",
@@ -154,7 +277,7 @@
       "commands": [
         "*systemcreate 1 \"local_sys\" \"origin\" {0 0 0} \"direction\" {1 0 0} {0 1 0}"
       ],
-      "notes": "Adjust origin and direction vectors as needed."
+      "notes": "Adjust origin and direction vectors. Requires .hm model file."
     },
     {
       "id": "export_model",
@@ -162,23 +285,197 @@
       "description": "Save the current model to a file",
       "keywords": ["export", "导出", "save model", "saveas", "write file"],
       "commands": [
-        "hm_casestatus",
         "saveas \"C:/models/my_model.hm\""
       ],
-      "notes": "Adjust file path. Use hm_windowtofile for image export."
+      "notes": "Adjust file path. Requires .hm model file to be loaded."
     },
     {
-      "id": "mesh_surface",
-      "name": "Mesh Surface with Quad Elements",
-      "description": "Create a structured quad mesh on a surface",
-      "keywords": ["mesh", "网格", "automesh", "quad mesh", "surface mesh", "mesh surface"],
+      "id": "batch_assign_properties_from_thickness",
+      "name": "Batch Assign Properties from Mesh Thickness",
+      "description": "For each component: get thickness from mesh, create PSHELL property with that thickness, create material, assign property",
+      "keywords": ["batch property", "批量属性", "mesh thickness", "auto property", "assign thickness", "PSHELL from mesh"],
       "commands": [
-        "*createmark comps 1 \"create\" \"name\" \"mesh_comp\"",
-        "*surfacemeshcreate 1 \"mesh_comp\" 1 0 0 10 10 0 0 10 10",
-        "*propertycreate 1 \"mesh_prop\" \"PSHELL\" 0.003 1",
-        "*materialcreate 1 \"mesh_mat\" \"MAT1\" 2.1e9 0.3 7800"
+        "*createentity mats name=\"auto_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"auto_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createmark comps 1 \"all\"",
+        "set comp_list [hm_getmark comps 1]",
+        "foreach comp_id $comp_list {",
+        "    *createmark elements 1 \"by comp\" $comp_id",
+        "    set elem_list [hm_getmark elements 1]",
+        "    if {[llength $elem_list] > 0} {",
+        "        set thickness [hm_getthickness elems [lindex $elem_list 0]]",
+        "        *createentity props name=\"prop_$comp_id\"",
+        "        *setvalue props id=[hm_entityinfo id props \"prop_$comp_id\"] T=$thickness PID=1",
+        "        *setvalue comps id=$comp_id propertyid=[hm_entityinfo id props \"prop_$comp_id\"]",
+        "        puts \"ASSIGNED: comp=$comp_id thickness=$thickness\"",
+        "    }",
+        "}"
       ],
-      "notes": "Adjust surface dimensions and mesh size. For automesh, use *meshsize and *automesh commands."
+      "notes": "PREREQUISITE: Requires .hm model file with meshed components. hm_getthickness queries element thickness. For each component, gets first element's thickness, creates PSHELL property with that thickness, assigns to component."
+    },
+    {
+      "id": "compute_midmesh_thickness_auto",
+      "name": "Auto-Compute Midmesh Thickness",
+      "description": "Automatically compute thickness from midmesh and create PSHELL properties",
+      "keywords": ["compute thickness", "自动厚度", "midmesh thickness", "auto compute", "thickness from geometry"],
+      "commands": [
+        "*compute_midmesh_thickness elements 1 elements 1 1 0 CardImage=\"PSHELL\" NewPropertyPrefix=\"auto_prop\" ThicknessOutputOption=Property"
+      ],
+      "notes": "PREREQUISITE: Requires .hm model file with midmesh. Auto-computes thickness from mesh/geometry, groups by thickness, creates PSHELL properties, assigns to components. Built-in HyperMesh command for automated thickness assignment."
+    }
+    ,
+    {
+      "id": "create_quad4_element",
+      "name": "Create QUAD4 Element",
+      "description": "Create a QUAD4 shell element from 4 nodes",
+      "keywords": ["quad4", "shell element", "create quad", "quad element", "壳单元"],
+      "commands": [
+        "*createentity comps name=\"elem_comp\" color=5",
+        "*createentity mats name=\"elem_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"elem_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"elem_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"elem_prop\"] T=0.003 PID=1",
+        "*quad4(100,1,1,2,3,4,1)"
+      ],
+      "notes": "Requires .hm model file. Nodes must exist. HMASCII format."
+    },
+    {
+      "id": "create_tria3_element",
+      "name": "Create TRIA3 Element",
+      "description": "Create a TRIA3 shell element from 3 nodes",
+      "keywords": ["tria3", "triangular element", "create tria", "tri element"],
+      "commands": [
+        "*createentity comps name=\"elem_comp\" color=5",
+        "*createentity mats name=\"elem_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"elem_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"elem_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"elem_prop\"] T=0.003 PID=1",
+        "*tria3(100,1,1,2,3,1)"
+      ],
+      "notes": "Requires .hm model file. Nodes must exist."
+    },
+    {
+      "id": "create_bar2_element",
+      "name": "Create BAR2 Element",
+      "description": "Create a BAR2 beam element from 2 nodes",
+      "keywords": ["bar2", "beam element", "create bar", "bar element", "梁单元"],
+      "commands": [
+        "*createentity comps name=\"beam_comp\" color=5",
+        "*createentity mats name=\"beam_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"beam_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"beam_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"beam_prop\"] T=0 0 0 0 0 0 0 0",
+        "*bar2(100,1,1,2,1)"
+      ],
+      "notes": "Requires .hm model file. Nodes must exist."
+    },
+    {
+      "id": "create_mass_element",
+      "name": "Create MASS Element",
+      "description": "Create a MASS lumped mass element",
+      "keywords": ["mass", "lumped mass", "create mass", "point mass", "质量单元"],
+      "commands": [
+        "*createentity comps name=\"mass_comp\" color=5",
+        "*createentity mats name=\"mass_mat\"",
+        "*setvalue mats id=[hm_entityinfo id mats \"mass_mat\"] E=2.1e9 nu=0.3 Rho=7800",
+        "*createentity props name=\"mass_prop\"",
+        "*setvalue props id=[hm_entityinfo id props \"mass_prop\"] T=1",
+        "*mass(100,1,1,1)"
+      ],
+      "notes": "Requires .hm model file. T=1 in property sets mass value."
+    },
+    {
+      "id": "read_component_info",
+      "name": "Read Component Info",
+      "description": "Read component name, thickness, material, element count",
+      "keywords": ["read model", "component info", "model info", "厚度信息", "读取模型"],
+      "commands": [
+        "*createmark comps 1 \"all\"",
+        "set comp_list [hm_getmark comps 1]",
+        "foreach comp_id $comp_list {",
+        "    set name [hm_entityinfo name comps $comp_id]",
+        "    set thickness [hm_getthickness comps $comp_id]",
+        "    set mat_id [hm_getvalue comps id=$comp_id dataname=materialid]",
+        "    *createmark elements 1 \"by comp\" $comp_id",
+        "    set elem_count [llength [hm_getmark elements 1]]",
+        "    puts \"COMPONENT: name=\\(name\\) thickness=\\(thickness\\) material=\\(mat_id\\) elements=\\(elem_count\\)\"",
+        "}"
+      ],
+      "notes": "Reads detailed info for all components. No prerequisites for query."
+    },
+    {
+      "id": "safe_save_model",
+      "name": "Safe Save Model",
+      "description": "Save model to file with error handling",
+      "keywords": ["save", "saveas", "export model", "保存", "导出模型"],
+      "commands": [
+        "if {[catch {saveas \"C:/models/my_model.hm\"} err]} {",
+        "    puts \"ERROR: $err\"",
+        "} else {",
+        "    puts \"SAVED: C:/models/my_model.hm\"",
+        "}"
+      ],
+      "notes": "Uses catch to handle save errors gracefully."
+    },
+    {
+      "id": "batch_rename_by_thickness",
+      "name": "Batch Rename by Thickness",
+      "description": "Parse component names for thickness and rename to standardized format",
+      "keywords": ["rename", "batch rename", "thickness rename", "批量重命名", "按厚度重命名"],
+      "commands": [
+        "*createmark comps 1 \"all\"",
+        "set comp_list [hm_getmark comps 1]",
+        "foreach comp_id $comp_list {",
+        "    set old_name [hm_entityinfo name comps $comp_id]",
+        "    if {[regexp {^(.+)_t([0-9.]+)_([A-Z0-9]+)$} $old_name -> part t mat]} {",
+        "        *renamecollector comps \"$old_name\" \"${part}_t${t}_${mat}\"",
+        "        puts \"RENAMED: $old_name\"",
+        "    } else {",
+        "        puts \"SKIP: $old_name\"",
+        "    }",
+        "}"
+      ],
+      "notes": "Parses names like HOOD_INNER_t0.75_DP600. Skips components that don't match pattern."
+    },
+    {
+      "id": "generate_csv_report",
+      "name": "Generate CSV Model Report",
+      "description": "Generate CSV report: component, thickness, material, element count",
+      "keywords": ["report", "csv report", "model report", "报告", "CSV报告"],
+      "commands": [
+        "set fh [open \"model_report.csv\" w]",
+        "puts $fh \"component,thickness_mm,material,elements\"",
+        "*createmark comps 1 \"all\"",
+        "set comp_list [hm_getmark comps 1]",
+        "foreach comp_id $comp_list {",
+        "    set name [hm_entityinfo name comps $comp_id]",
+        "    set thickness [hm_getthickness comps $comp_id]",
+        "    set mat_id [hm_getvalue comps id=$comp_id dataname=materialid]",
+        "    *createmark elements 1 \"by comp\" $comp_id",
+        "    set elem_count [llength [hm_getmark elements 1]]",
+        "    puts $fh \"$name,$thickness,$mat_id,$elem_count\"",
+        "}",
+        "close $fh",
+        "puts \"REPORT_SAVED: model_report.csv\""
+      ],
+      "notes": "Generates CSV report for Excel. No prerequisites for query."
+    },
+    {
+      "id": "batch_mesh_all",
+      "name": "Batch Mesh All Surfaces",
+      "description": "Automesh all surfaces with size control",
+      "keywords": ["batch mesh", "automesh all", "mesh all surfaces", "批量网格", "全部网格"],
+      "commands": [
+        "*createmark comps 1 \"all\"",
+        "set comp_list [hm_getmark comps 1]",
+        "foreach comp_id $comp_list {",
+        "    *createmark surfs 1 \"by comp\" $comp_id",
+        "    *meshsize surfs 1 elem=1.0",
+        "    *automesh 1 0 2",
+        "    puts \"MESHED: comp_id=$comp_id\"",
+        "}"
+      ],
+      "notes": "Requires .hm model file with surfaces. Adjust elem size as needed."
     }
   ]
 }
